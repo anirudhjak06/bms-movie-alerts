@@ -3,7 +3,8 @@
 BMS Show Alert: get alerted the moment a BookMyShow show opens for booking.
 
 Watches one or more cinema pages for one or more dates and alerts you when your
-movie (optionally in a specific language and format) has shows listed.
+movie (optionally in a specific language and format) has shows listed with at least
+2 seats free, optionally only for shows starting within a time window you choose.
 
 Alerts: a loud alarm on your Android phone (Termux) or a spoken alert on macOS,
 plus an optional Telegram message.
@@ -33,7 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 MIN_INTERVAL = 60  # be polite to BookMyShow: never check more often than this
 
@@ -43,6 +44,8 @@ DEFAULTS = {
     "MOVIE": "",
     "LANGUAGE": "",
     "FORMAT": "",
+    "SHOW_TIME_FROM": "",
+    "SHOW_TIME_TO": "",
     "CHECK_EVERY_SECONDS": "150",
     "JITTER_SECONDS": "20",
     "FETCH_MODE": "chromium",
@@ -62,6 +65,11 @@ CFG = dict(DEFAULTS)
 UA = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36")
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+
+# BookMyShow's "AvailStatus" codes, as its seat-selection screen labels them.
+SEAT_STATUS = {"0": "Sold Out", "1": "Almost Full", "2": "Filling Fast", "3": "Available"}
+# Only these are sure to have at least 2 seats left. "Almost Full" can mean a single seat.
+BOOKABLE_STATUSES = {"2", "3"}
 
 
 # --------------------------------------------------------------------------- config
@@ -127,10 +135,53 @@ def as_list(value):
     return [norm(x) for x in value.split(",") if x.strip()]
 
 
+def clock_minutes(text):
+    """'14:00', '2:00 PM', '2 PM' or '02:00PM' -> minutes after midnight; None if not a time."""
+    m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*([AP])\.?M\.?", norm(text)) or \
+        re.fullmatch(r"(\d{1,2}):(\d{2})()", norm(text))
+    if not m:
+        return None
+    h, mins, ampm = int(m.group(1)), int(m.group(2) or 0), m.group(3)
+    if mins > 59 or (ampm and not 1 <= h <= 12) or (not ampm and h > 23):
+        return None
+    if ampm:
+        h = h % 12 + (12 if ampm == "P" else 0)
+    return h * 60 + mins
+
+
+def time_window():
+    """(from, to) in minutes after midnight from SHOW_TIME_FROM / SHOW_TIME_TO, or None for no limit."""
+    raw_from, raw_to = CFG["SHOW_TIME_FROM"].strip(), CFG["SHOW_TIME_TO"].strip()
+    if not raw_from and not raw_to:
+        return None
+    bounds = []
+    for name, raw, default in (("SHOW_TIME_FROM", raw_from, 0), ("SHOW_TIME_TO", raw_to, 23 * 60 + 59)):
+        mins = clock_minutes(raw) if raw else default
+        if mins is None:
+            raise ConfigError(f"Bad {name} '{raw}'. Use a time like 14:00 or 2:00 PM "
+                              "(leave it empty for no limit).")
+        bounds.append(mins)
+    return tuple(bounds)
+
+
+def in_window(mins, window):
+    if window is None:
+        return True
+    start, end = window
+    if start <= end:
+        return start <= mins <= end
+    return mins >= start or mins <= end  # window crosses midnight, e.g. 22:00 to 01:00
+
+
+def fmt_clock(mins):
+    return datetime.time(mins // 60, mins % 60).strftime("%I:%M %p").lstrip("0")
+
+
 def validate():
     cinemas, dates = parse_cinemas(), parse_dates()
     if not CFG["MOVIE"].strip():
         raise ConfigError("MOVIE is empty. Example: MOVIE=Ramayana")
+    time_window()  # raise a clear error now for a bad SHOW_TIME_FROM / SHOW_TIME_TO
     if int(CFG["CHECK_EVERY_SECONDS"]) < MIN_INTERVAL:
         print(f"Note: CHECK_EVERY_SECONDS raised to {MIN_INTERVAL} (minimum, to avoid getting blocked).")
         CFG["CHECK_EVERY_SECONDS"] = str(MIN_INTERVAL)
@@ -170,6 +221,9 @@ def target_label():
         bits.append(CFG["LANGUAGE"])
     if CFG["FORMAT"]:
         bits.append(CFG["FORMAT"])
+    window = time_window()
+    if window:
+        bits.append(f"shows {fmt_clock(window[0])} to {fmt_clock(window[1])}")
     return " / ".join(bits)
 
 
@@ -275,7 +329,10 @@ def extract(state, date):
                 "language": ch.get("EventLanguage", ""),
                 "format": ch.get("EventDimension", ""),
                 "shows": [{"time": s.get("ShowTime"), "screen": s.get("ScreenName") or "",
-                           "id": str(s.get("SessionId")), "min": s.get("MinPrice"), "max": s.get("MaxPrice")}
+                           "id": str(s.get("SessionId")), "min": s.get("MinPrice"), "max": s.get("MaxPrice"),
+                           "time_code": s.get("ShowTimeCode"), "status": s.get("AvailStatus"),
+                           "category_statuses": [c.get("AvailStatus") for c in s.get("Categories") or []
+                                                 if isinstance(c, dict)]}
                           for s in ch.get("ShowTimes") or []],
             })
     venue = (t.get("Venues") or {}).get("VenueName") or ""
@@ -294,17 +351,54 @@ def matches(listing):
     return True
 
 
+def show_minutes(show):
+    """Show start as minutes after midnight, in the cinema's local time as BookMyShow lists it."""
+    code = str(show.get("time_code") or "")
+    if re.fullmatch(r"\d{4}", code) and int(code[:2]) < 24 and int(code[2:]) < 60:
+        return int(code[:2]) * 60 + int(code[2:])
+    return clock_minutes(show.get("time") or "")
+
+
+def seat_status(show):
+    """Best seat status of the show: its best seat category, else the show-level status; None if unknown."""
+    known = [str(x) for x in show.get("category_statuses") or [] if str(x) in SEAT_STATUS]
+    if not known and str(show.get("status")) in SEAT_STATUS:
+        known = [str(show.get("status"))]
+    return max(known) if known else None
+
+
+def skip_reason(show, window):
+    """Why a matching show must not alert, or None if it should. Anything uncertain is skipped."""
+    mins = show_minutes(show)
+    if window is not None and mins is None:
+        return "show time unreadable"
+    if not in_window(mins, window):
+        return "outside time window"
+    status = seat_status(show)
+    if status is None:
+        return "seat status unknown"
+    if status not in BOOKABLE_STATUSES:
+        return f"{SEAT_STATUS[status]}, fewer than 2 seats for sure"
+    return None
+
+
 def check(cinema, date):
     info = extract(fetch_state(page_url(cinema, date)), date)
-    shows, others = [], set()
+    window = time_window()
+    shows, skipped, others = [], [], set()
     if info["served_date"] == date:
         for l in info["listings"]:
             if matches(l):
                 for s in l["shows"]:
-                    shows.append({**s, "language": l["language"], "format": l["format"]})
+                    show = {**s, "language": l["language"], "format": l["format"]}
+                    reason = skip_reason(show, window)
+                    if reason:
+                        skipped.append({**show, "skip_reason": reason})
+                    else:
+                        shows.append({**show, "seats": SEAT_STATUS[seat_status(show)]})
             elif norm(CFG["MOVIE"]) in norm(l["movie"]):
                 others.add(f"{l['language']} {l['format']}")
-    return {**info, "shows": shows, "other_formats": sorted(others)}
+    return {**info, "shows": shows, "skipped": skipped, "other_formats": sorted(others)}
 
 
 # --------------------------------------------------------------------------- alerts
@@ -381,7 +475,7 @@ def alert_found(result, cinema, date, fresh_ids):
             pass
         tag = "NEW " if s["id"] in fresh_ids else ""
         lines.append(f"{tag}{esc(s['time'])} {esc(s['language'])} {esc(s['format'])}"
-                     + (f" - {esc(s['screen'])}" if s["screen"] else "") + price)
+                     + (f" - {esc(s['screen'])}" if s["screen"] else "") + price + f" [{s['seats']}]")
     url = page_url(cinema, date)
     telegram(f"<b>BOOKING OPEN: {esc(target_label())}</b>\n{pretty_date(date)}, {esc(result['venue'])}\n\n"
              + "\n".join(lines) + f'\n\n<a href="{url}">Book now on BookMyShow</a>')
@@ -416,6 +510,7 @@ def cmd_once(cinemas, dates):
             r = check(c, d)
             print(json.dumps({"cinema": r["venue"] or c["slug"], "date": d, "date_open": r["is_open"],
                               "page_showed_date": r["served_date"], "matching_shows": r["shows"],
+                              "skipped_shows": r["skipped"],
                               "other_formats_of_movie": r["other_formats"]}, indent=2))
 
 
@@ -462,7 +557,17 @@ def watch(cinemas, dates):
                     continue
                 st["fails"] = 0
                 key = f"{c['code']}:{d}"
-                log(f"{c['slug']} {d}: open={r['is_open']} matching_shows={len(r['shows'])}")
+                log(f"{c['slug']} {d}: open={r['is_open']} matching_shows={len(r['shows'])}"
+                    + "".join(f" | skipped {s['time']}: {s['skip_reason']}" for s in r["skipped"]))
+                unreadable = [s for s in r["skipped"] if s["skip_reason"] in ("seat status unknown",
+                                                                              "show time unreadable")]
+                if unreadable and key not in st.setdefault("format_warned", []):
+                    notify(f"<b>BMS Show Alert problem:</b> {len(unreadable)} show(s) of {esc(target_label())} "
+                           f"on {pretty_date(d)} at {esc(r['venue'])} could not be checked "
+                           f"({esc(unreadable[0]['skip_reason'])}), so no alert was sent for them. "
+                           "BookMyShow may have changed its page; the script may need an update.\n\n"
+                           f'<a href="{page_url(c, d)}">Open BookMyShow</a>')
+                    st["format_warned"].append(key)
                 if r["shows"]:
                     seen = set(st["alerted"])
                     fresh = {f"{key}:{s['id']}" for s in r["shows"]} - seen
@@ -470,7 +575,9 @@ def watch(cinemas, dates):
                         alert_found(r, c, d, {x.rsplit(':', 1)[1] for x in fresh})
                         st["alerted"] = sorted(seen | fresh)
                         st["found_any"] = True
-                elif r["is_open"] and key not in st["date_open"] and CFG["NOTIFY_WHEN_DATE_OPENS"].lower() == "true":
+                elif (not r["skipped"] and r["is_open"] and key not in st["date_open"]
+                      and CFG["NOTIFY_WHEN_DATE_OPENS"].lower() == "true"):
+                    # Listed shows that were skipped (time window / seats) send nothing, not even this.
                     others = ", ".join(r["other_formats"]) or "no shows of this movie yet"
                     notify(f"<b>{pretty_date(d)} booking is open</b> at {esc(r['venue'])}, but nothing matches "
                              f"{esc(target_label())} yet. Still watching.\nOther formats: {esc(others)}\n\n"
