@@ -39,7 +39,9 @@ format.
 
 - If the date **isn't open yet**, BookMyShow quietly shows today's page instead, so the script
   knows to keep waiting.
-- When the date **opens** and your show is listed, the alarm goes off right away.
+- When the date **opens** and your show is listed with **at least 2 seats free**, the alarm goes
+  off right away. Shows marked "Sold Out" or "Almost Full" (which can mean just 1 seat) are skipped.
+- Optionally, only shows starting within a **time window** you choose (say 2 PM to 7 PM) count.
 - If more shows are added later, it alerts you again for the new ones.
 - It stops by itself after your dates have passed.
 
@@ -172,6 +174,8 @@ Tips:
 - **LANGUAGE** / **FORMAT**: leave empty to accept any. Use commas for several:
   `FORMAT=IMAX 3D,DOLBY CINEMA 3D`.
 - Not sure how BookMyShow spells the format? Step 5 shows you.
+- **SHOW_TIME_FROM** / **SHOW_TIME_TO** (optional): only alert for shows starting in this
+  window, e.g. `SHOW_TIME_FROM=2:00 PM` and `SHOW_TIME_TO=7:00 PM`. Leave empty for any time.
 - The Telegram lines can stay empty. That's fine.
 
 ---
@@ -283,6 +287,8 @@ message so you know the watcher is alive.
 | `MOVIE` | Movie name, or part of it | `Ramayana` |
 | `LANGUAGE` | Language(s); empty = any | `Telugu` |
 | `FORMAT` | Format(s), exactly as `--list` shows; empty = any | `DOLBY CINEMA 3D` |
+| `SHOW_TIME_FROM` | Only alert for shows starting at or after this time (India time, `14:00` or `2:00 PM`); empty = no limit | `2:00 PM` |
+| `SHOW_TIME_TO` | Only alert for shows starting at or before this time; empty = no limit. Before `SHOW_TIME_FROM` = window past midnight | `7:00 PM` |
 | `CHECK_EVERY_SECONDS` | Seconds between checks (minimum 60) | `150` |
 | `JITTER_SECONDS` | Random +/- added to each wait | `20` |
 | `PHONE_ALARM` | Loud alarm on the phone / spoken alert on a Mac | `true` |
