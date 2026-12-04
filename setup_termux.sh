@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# One-time setup for BMS Show Alert on Android (Termux).
-# Run from inside the bms-show-alert folder:   bash setup_termux.sh
+# One-time setup for BMS Movie Alerts on Android (Termux).
+# Run from inside the bms-movie-alerts folder:   bash setup_termux.sh
 set -e
 
 echo "== 1/4 Updating Termux packages (this can take a few minutes)"

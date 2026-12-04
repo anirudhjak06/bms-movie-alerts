@@ -15,17 +15,15 @@ fi
 [ -d .git ] || git init -b main
 git add .
 git status --short
-git commit -m "BMS Show Alert: BookMyShow booking-open alerts via Telegram, call and phone alarm" || echo "(nothing new to commit)"
+git commit -m "BMS Movie Alerts: BookMyShow booking-open alerts via Telegram, call and phone alarm" || echo "(nothing new to commit)"
 
 if git remote get-url origin >/dev/null 2>&1; then
   git push -u origin main
 else
-  gh repo create bms-show-alert $VIS --source=. --remote=origin --push \
+  gh repo create bms-movie-alerts $VIS --source=. --remote=origin --push \
     --description "Get alerted (Telegram, call, phone alarm) the moment a BookMyShow show opens for booking"
 fi
 
 USER_NAME="$(gh api user -q .login)"
 echo
-echo "Done: https://github.com/$USER_NAME/bms-show-alert"
-echo "Tip: in README.md, replace <your-github-username> with $USER_NAME, then:"
-echo "  git commit -am 'README: set clone URL' && git push"
+echo "Done: https://github.com/$USER_NAME/bms-movie-alerts"
