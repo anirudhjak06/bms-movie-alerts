@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-BMS Show Alert: get alerted the moment a BookMyShow show opens for booking.
+BMS Movie Alerts: get alerted the moment a BookMyShow show opens for booking.
 
 Watches one or more cinema pages for one or more dates and alerts you when your
 movie (optionally in a specific language and format) has shows listed with at least
@@ -116,7 +116,7 @@ def parse_cinemas():
 def parse_dates():
     raw = [d.strip() for d in re.split(r"[,\s]+", CFG["DATES"]) if d.strip()]
     if not raw:
-        raise ConfigError("DATES is empty. Example: DATES=2026-11-12  (several: 2026-11-12,2026-11-13)")
+        raise ConfigError("DATES is empty. Example: DATES=2026-12-18  (several: 2026-12-18,2026-12-19)")
     dates = []
     for d in raw:
         digits = d.replace("-", "").replace("/", "")
@@ -126,7 +126,7 @@ def parse_dates():
             datetime.datetime.strptime(digits, "%Y%m%d")
         except ValueError:
             raise ConfigError(f"Bad date '{d}'. Use YEAR-MONTH-DAY with 2-digit month and day, "
-                              "e.g. 12 Nov 2026 = 2026-11-12 (not 12-11-2026)")
+                              "e.g. 18 Dec 2026 = 2026-12-18 (not 18-12-2026)")
         dates.append(digits)
     return sorted(set(dates))
 
@@ -180,7 +180,7 @@ def fmt_clock(mins):
 def validate():
     cinemas, dates = parse_cinemas(), parse_dates()
     if not CFG["MOVIE"].strip():
-        raise ConfigError("MOVIE is empty. Example: MOVIE=Ramayana")
+        raise ConfigError("MOVIE is empty. Example: MOVIE=Avengers")
     time_window()  # raise a clear error now for a bad SHOW_TIME_FROM / SHOW_TIME_TO
     if int(CFG["CHECK_EVERY_SECONDS"]) < MIN_INTERVAL:
         print(f"Note: CHECK_EVERY_SECONDS raised to {MIN_INTERVAL} (minimum, to avoid getting blocked).")
@@ -431,7 +431,7 @@ def strip_html(s):
     return re.sub(r"<[^>]+>", "", s).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 
 
-def notify(html, title="BMS Show Alert"):
+def notify(html, title="BMS Movie Alerts"):
     """Status message: phone notification (Termux) or Mac notification, plus Telegram if set up."""
     plain = strip_html(html)
     if shutil.which("termux-notification"):
@@ -520,9 +520,9 @@ def cmd_test():
         print("  (PHONE_ALARM=false, so no alarm. Set it to true in config.env.)")
     elif not shutil.which("termux-tts-speak") and platform.system() != "Darwin":
         print("  Termux:API tools not found: run  pkg install termux-api  and install the Termux:API app.")
-    alarm("This is a test alarm from BMS Show Alert.", rounds=2)
+    alarm("This is a test alarm from BMS Movie Alerts.", rounds=2)
     if CFG["TELEGRAM_BOT_TOKEN"] and CFG["TELEGRAM_CHAT_ID"]:
-        ok = telegram(f"Test from BMS Show Alert. Telegram works.\nWatching: {esc(target_label())}")
+        ok = telegram(f"Test from BMS Movie Alerts. Telegram works.\nWatching: {esc(target_label())}")
         print("Telegram:", "sent" if ok else "NOT sent (see message above)")
     else:
         print("Telegram: not set up (optional), skipped.")
@@ -535,14 +535,14 @@ def watch(cinemas, dates):
     fail_after = int(CFG["FAIL_ALERT_AFTER"])
     if shutil.which("termux-wake-lock"):
         _run("termux-wake-lock")
-    log(f"BMS Show Alert {VERSION}: watching {target_label()} | {len(cinemas)} cinema(s) | "
+    log(f"BMS Movie Alerts {VERSION}: watching {target_label()} | {len(cinemas)} cinema(s) | "
         f"dates {', '.join(pretty_date(d) for d in dates)} | every ~{interval}s. Ctrl+C to stop.")
 
     while True:
         active = [d for d in dates if d >= today_ist()]
         if not active:
             log("All dates have passed. Stopping.")
-            notify(f"BMS Show Alert stopped: all dates for {esc(target_label())} have passed.")
+            notify(f"BMS Movie Alerts stopped: all dates for {esc(target_label())} have passed.")
             break
         for c in cinemas:
             for d in active:
@@ -553,7 +553,7 @@ def watch(cinemas, dates):
                     log(f"check failed ({st['fails']} in a row): {e}")
                     n = st["fails"]
                     if n == fail_after or (n > fail_after and (n - fail_after) % 25 == 0):
-                        notify(f"<b>BMS Show Alert problem:</b> {n} checks in a row failed.\n{esc(e)}")
+                        notify(f"<b>BMS Movie Alerts problem:</b> {n} checks in a row failed.\n{esc(e)}")
                     continue
                 st["fails"] = 0
                 key = f"{c['code']}:{d}"
@@ -562,7 +562,7 @@ def watch(cinemas, dates):
                 unreadable = [s for s in r["skipped"] if s["skip_reason"] in ("seat status unknown",
                                                                               "show time unreadable")]
                 if unreadable and key not in st.setdefault("format_warned", []):
-                    notify(f"<b>BMS Show Alert problem:</b> {len(unreadable)} show(s) of {esc(target_label())} "
+                    notify(f"<b>BMS Movie Alerts problem:</b> {len(unreadable)} show(s) of {esc(target_label())} "
                            f"on {pretty_date(d)} at {esc(r['venue'])} could not be checked "
                            f"({esc(unreadable[0]['skip_reason'])}), so no alert was sent for them. "
                            "BookMyShow may have changed its page; the script may need an update.\n\n"
@@ -589,7 +589,7 @@ def watch(cinemas, dates):
         hb = CFG["HEARTBEAT_HOUR"].strip()
         now = datetime.datetime.now(IST)
         if hb and now.hour >= int(hb) and st["heartbeat"] != now.strftime("%Y%m%d"):
-            telegram(f"BMS Show Alert is running: {esc(target_label())}, "
+            telegram(f"BMS Movie Alerts is running: {esc(target_label())}, "
                      f"{', '.join(pretty_date(d) for d in active)}. Nothing yet.")
             st["heartbeat"] = now.strftime("%Y%m%d")
         save_state(st)

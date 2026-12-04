@@ -1,4 +1,4 @@
-# BMS Show Alert
+# BMS Movie Alerts
 
 Get woken up **the moment a BookMyShow show opens for booking**, for any movie, cinema, date,
 language and format (2D, 3D, IMAX, Dolby Cinema...).
@@ -15,10 +15,11 @@ commands and fill in a settings file.
 
 ## Contents
 
+0. [Quick start checklist](#quick-start-checklist)
 1. [How it works (30 seconds)](#how-it-works)
 2. [What you need](#what-you-need)
 3. [Step 1: Install the apps on your phone](#step-1-install-the-apps-on-your-phone)
-4. [Step 2: Download BMS Show Alert](#step-2-download-bms-show-alert)
+4. [Step 2: Download BMS Movie Alerts](#step-2-download-bms-movie-alerts)
 5. [Step 3: Copy the cinema link from BookMyShow](#step-3-copy-the-cinema-link-from-bookmyshow)
 6. [Step 4: Fill in your settings](#step-4-fill-in-your-settings)
 7. [Step 5: Test everything](#step-5-test-everything)
@@ -28,6 +29,37 @@ commands and fill in a settings file.
 11. [Using it on a Mac](#using-it-on-a-mac)
 12. [Troubleshooting](#troubleshooting)
 13. [FAQ](#faq)
+
+---
+
+## Quick start checklist
+
+Do these in order. Each step links to the detailed instructions below.
+
+1. **Install Termux and Termux:API** on your Android phone, both from F-Droid, and set both
+   to battery **Unrestricted** ([Step 1](#step-1-install-the-apps-on-your-phone)).
+2. **Download this tool and run the setup** in Termux
+   ([Step 2](#step-2-download-bms-movie-alerts)):
+   ```bash
+   pkg install -y git
+   git clone https://github.com/anirudhjak06/bms-movie-alerts.git
+   cd bms-movie-alerts
+   bash setup_termux.sh
+   ```
+3. **Copy your cinema's link** from the BookMyShow website, e.g.
+   `https://in.bookmyshow.com/cinemas/hyderabad/prasads-multiplex-hyderabad/buytickets/PRHN/20261204`
+   ([Step 3](#step-3-copy-the-cinema-link-from-bookmyshow)).
+4. **Fill in your settings** with `nano config.env`: cinema link, dates, movie, language,
+   and optionally format and show-time window ([Step 4](#step-4-fill-in-your-settings)).
+5. **Check the names** with `python bms_watch.py --list`, then copy the exact LANGUAGE /
+   FORMAT spelling into `config.env` ([Step 5](#step-5-test-everything)).
+6. **Test the alarm** with `python bms_watch.py --test`, once in Do Not Disturb too.
+7. *(Optional)* **Set up Telegram** for a message with a booking link
+   ([Telegram](#optional-telegram-messages)).
+8. **Start watching** with `python bms_watch.py`. Keep Termux open and the phone charging
+   ([Step 6](#step-6-start-watching)).
+
+To get updates later: `cd ~/bms-movie-alerts && git pull`.
 
 ---
 
@@ -109,21 +141,21 @@ format.
 
 ---
 
-## Step 2: Download BMS Show Alert
+## Step 2: Download BMS Movie Alerts
 
 In Termux, run these lines one at a time:
 
 ```bash
 pkg install -y git
-git clone https://github.com/mohan0806/bms-show-alert.git
-cd bms-show-alert
+git clone https://github.com/anirudhjak06/bms-movie-alerts.git
+cd bms-movie-alerts
 bash setup_termux.sh
 ```
 
 `setup_termux.sh` installs everything the tool needs (Python, Chromium, alarm tools) and
 creates your settings file. It takes a few minutes; Chromium is a big download.
 
-*Later, to get updates: `cd ~/bms-show-alert && git pull`*
+*Later, to get updates: `cd ~/bms-movie-alerts && git pull`*
 
 ---
 
@@ -134,7 +166,7 @@ creates your settings file. It takes a few minutes; Chromium is a big download.
 3. Tap any date at that cinema. The address bar now shows a link like:
 
    ```
-   https://in.bookmyshow.com/cinemas/hyderabad/allu-cinemas-kokapet/buytickets/ALUC/20261112
+   https://in.bookmyshow.com/cinemas/hyderabad/prasads-multiplex-hyderabad/buytickets/PRHN/20261204
    ```
 
 4. Copy that whole link. (The date at the end doesn't matter; you set dates separately.)
@@ -152,11 +184,13 @@ nano config.env
 This opens a simple text editor. Move with the arrow keys and change the values after `=`:
 
 ```ini
-CINEMA_URL=https://in.bookmyshow.com/cinemas/hyderabad/allu-cinemas-kokapet/buytickets/ALUC/20261112
-DATES=2026-11-12
-MOVIE=Ramayana
-LANGUAGE=Telugu
-FORMAT=DOLBY CINEMA 3D
+CINEMA_URL=https://in.bookmyshow.com/cinemas/hyderabad/prasads-multiplex-hyderabad/buytickets/PRHN/20261204
+DATES=2026-12-18,2026-12-19,2026-12-20
+MOVIE=Avengers
+LANGUAGE=English
+FORMAT=
+SHOW_TIME_FROM=
+SHOW_TIME_TO=
 CHECK_EVERY_SECONDS=150
 ```
 
@@ -166,13 +200,14 @@ Save and exit: **Ctrl+O**, **Enter**, then **Ctrl+X**.
 Tips:
 
 - **DATES**: write dates as **YEAR-MONTH-DAY** with 4-digit year and 2-digit month and day:
-  `2026-11-12` means **12 November 2026**. Several dates: `2026-11-12,2026-11-13`
+  `2026-12-18` means **18 December 2026**. Several dates: `2026-12-18,2026-12-19,2026-12-20`
   (comma, no spaces needed).
-  - ✔ `2026-11-12`  ✔ `20261112` (also accepted)
-  - ✘ `12-11-2026`  ✘ `12/11/2026`  ✘ `12 Nov`  ✘ `2026-11-5` (write `2026-11-05`)
-- **MOVIE**: part of the name is enough (`Rama` works), capitals don't matter.
-- **LANGUAGE** / **FORMAT**: leave empty to accept any. Use commas for several:
-  `FORMAT=IMAX 3D,DOLBY CINEMA 3D`.
+  - ✔ `2026-12-18`  ✔ `20261218` (also accepted)
+  - ✘ `18-12-2026`  ✘ `18/12/2026`  ✘ `18 Dec`  ✘ `2026-12-5` (write `2026-12-05`)
+- **MOVIE**: part of the name is enough (`Avengers` matches "Avengers: Doomsday"), capitals
+  don't matter.
+- **LANGUAGE** / **FORMAT**: leave empty to accept any (like `FORMAT=` above). Use commas
+  for several: `FORMAT=2D,HDR By Barco`.
 - Not sure how BookMyShow spells the format? Step 5 shows you.
 - **SHOW_TIME_FROM** / **SHOW_TIME_TO** (optional): only alert for shows starting in this
   window, e.g. `SHOW_TIME_FROM=2:00 PM` and `SHOW_TIME_TO=7:00 PM`. Leave empty for any time.
@@ -191,10 +226,12 @@ python bms_watch.py --list
 Example output:
 
 ```
-=== ALLU Cinemas: Kokapet | Thu 12 Nov ===
-  MOVIE: Ramayana
-    LANGUAGE=Telugu     FORMAT=DOLBY CINEMA 3D    (3 shows)
-    LANGUAGE=Hindi      FORMAT=3D                 (2 shows)
+=== Prasads Multiplex: Hyderabad | Fri 18 Dec ===
+
+  MOVIE: Avengers: Doomsday
+    LANGUAGE=English    FORMAT=2D                 (1 shows)
+    LANGUAGE=English    FORMAT=MS-Infinity Vsn 3d (2 shows)
+    LANGUAGE=English    FORMAT=HDR By Barco       (1 shows)
 ```
 
 If your date isn't open yet, it lists today's shows instead, so you can still copy the
@@ -254,7 +291,7 @@ message so you know the watcher is alive.
 1. Open Telegram and search for **@BotFather** (it has a blue tick).
 2. Send it: `/newbot`
 3. Give it any name (e.g. `My Movie Alerts`) and a username ending in `bot`
-   (e.g. `mohan_movie_alert_bot`).
+   (e.g. `my_movie_alert_bot`).
 4. BotFather replies with a **token** like `1234567890:AAH...xyz`.
    **Keep it private**, it's like a password for your bot.
 5. Open your new bot (tap the link BotFather gives you) and press **Start**, or send it `hi`.
@@ -283,10 +320,10 @@ message so you know the watcher is alive.
 | Setting | What it does | Example |
 |---|---|---|
 | `CINEMA_URL` | Cinema page link(s) from BookMyShow. Comma-separate for several cinemas. | `https://in.bookmyshow.com/cinemas/...` |
-| `DATES` | Date(s) to book as YYYY-MM-DD (year-month-day, e.g. 12 Nov 2026 = `2026-11-12`), comma-separated | `2026-11-12,2026-11-13` |
-| `MOVIE` | Movie name, or part of it | `Ramayana` |
-| `LANGUAGE` | Language(s); empty = any | `Telugu` |
-| `FORMAT` | Format(s), exactly as `--list` shows; empty = any | `DOLBY CINEMA 3D` |
+| `DATES` | Date(s) to book as YYYY-MM-DD (year-month-day, e.g. 18 Dec 2026 = `2026-12-18`), comma-separated | `2026-12-18,2026-12-19,2026-12-20` |
+| `MOVIE` | Movie name, or part of it | `Avengers` |
+| `LANGUAGE` | Language(s); empty = any | `English` |
+| `FORMAT` | Format(s), exactly as `--list` shows; empty = any | `HDR By Barco` |
 | `SHOW_TIME_FROM` | Only alert for shows starting at or after this time (India time, `14:00` or `2:00 PM`); empty = no limit | `2:00 PM` |
 | `SHOW_TIME_TO` | Only alert for shows starting at or before this time; empty = no limit. Before `SHOW_TIME_FROM` = window past midnight | `7:00 PM` |
 | `CHECK_EVERY_SECONDS` | Seconds between checks (minimum 60) | `150` |
@@ -316,8 +353,8 @@ Useful as a second watcher while your Mac is awake (it doesn't work while the Ma
 2. In the **Terminal** app:
 
    ```bash
-   git clone https://github.com/mohan0806/bms-show-alert.git
-   cd bms-show-alert
+   git clone https://github.com/anirudhjak06/bms-movie-alerts.git
+   cd bms-movie-alerts
    cp config.example.env config.env
    open -e config.env            # edit, save, close
    python3 bms_watch.py --test
@@ -341,7 +378,7 @@ the alert on your phone).
 | `No mirror or mirror group selected` | Run `termux-change-repo` (Step 1.5). |
 | `CANNOT LINK EXECUTABLE "curl": cannot locate symbol ...` | Termux packages are half-updated. Run `apt update && apt full-upgrade -y`. If that fails, reinstall Termux and Termux:API from F-Droid. |
 | `Settings file not found` | Run `cp config.example.env config.env`, then edit it (Step 4). |
-| `Bad date '12-11-2026'` | Dates must be YEAR-MONTH-DAY: write `2026-11-12` (Step 4). |
+| `Bad date '18-12-2026'` | Dates must be YEAR-MONTH-DAY: write `2026-12-18` (Step 4). |
 | `Settings problem: ...` | The message says which setting is wrong and how to fix it. |
 | `BookMyShow returned HTTP 403` | Blocked. Make sure `FETCH_MODE=chromium`. |
 | `page title: "Attention Required! \| Cloudflare"` | BookMyShow's bot check blocked the page. Wait 30 to 60 minutes, increase `CHECK_EVERY_SECONDS`, and make sure you're on your home Wi-Fi or mobile data (not a VPN). |
